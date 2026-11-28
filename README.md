@@ -51,4 +51,4 @@ libstdc++, complete four-bot games, and bot fallback after a disconnect.
 
 See `architecture.mmd` and `flowchart.mmd` for structure and control flow, and
 `dynamics.mmd` for the runtime message flow between CLI, sockets, exchange,
-engine, RNG, and log.
+engine, RNG, and log. Rendered PNG versions are in `diagrams/`.
