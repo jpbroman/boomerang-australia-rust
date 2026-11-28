@@ -49,4 +49,6 @@ cargo test
 The tests cover input parsing, card data, generator/shuffle parity with
 libstdc++, complete four-bot games, and bot fallback after a disconnect.
 
-See `architecture.mmd` and `flowchart.mmd` for diagrams mirroring the C++ project.
+See `architecture.mmd` and `flowchart.mmd` for structure and control flow, and
+`dynamics.mmd` for the runtime message flow between CLI, sockets, exchange,
+engine, RNG, and log.

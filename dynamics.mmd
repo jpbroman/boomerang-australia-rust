@@ -1,0 +1,98 @@
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant Main as main.rs
+    participant Server as net::run_server
+    participant Socket as Socket frames
+    participant Client as Client terminal
+    participant Ex as dyn Exchange
+    participant Game as game::play
+    participant Rng as Mt19937
+    participant Log as stdout
+
+    User->>Main: boomerang-australia 1 3
+    Main->>Main: parse args, validate 2-4 players
+    Main->>Server: run_server(1, 3)
+
+    User->>Client: boomerang-australia 127.0.0.1
+    Client->>Server: TcpStream::connect
+    Server->>Socket: send_frame(M, "Connected as Player 0.")
+    Socket->>Client: print greeting
+    Server->>Ex: create ClientExchange (Rc<RefCell<Socket>>)
+    Server->>Game: play(3, vec![ex], log, rng)
+
+    Game->>Log: "Boomerang Australia starts: 4 players, 4 rounds."
+    Game->>Ex: publish(start)
+    Ex->>Socket: M frame
+    Socket->>Client: print
+
+    loop Round 1..4
+        Game->>Log: "Round N started."
+        Game->>Ex: publish(round start)
+        Ex->>Socket: M frame
+
+        Game->>Rng: rng::shuffle(0..27)
+        Rng-->>Game: shuffled Vec<usize>
+        Game->>Game: deal 7 cards per player
+
+        loop each player: hidden Throw choice
+            alt human player
+                Game->>Ex: Q prompt + hand
+                Ex->>Socket: Q frame
+                Socket->>Client: show cards, read_line
+                Client-->>Ex: A frame with letter/symbol
+                Ex-->>Game: chosen card
+            else bot player
+                Game->>Rng: rng::uniform(hand.len())
+                Rng-->>Game: random position
+            end
+        end
+
+        loop 5 draft steps
+            Game->>Game: rotate hands with split_at_mut + swap
+            loop each player
+                alt human player
+                    Game->>Ex: Q prompt + hand
+                    Ex->>Socket: Q frame
+                    Socket->>Client: show cards, read_line
+                    Client-->>Ex: A frame
+                    Ex-->>Game: chosen card
+                else bot player
+                    Game->>Rng: rng::uniform(hand.len())
+                    Rng-->>Game: random position
+                end
+            end
+            Game->>Ex: publish(draft summary)
+            Ex->>Socket: M frame
+            Socket->>Client: print drafted cards (Throw hidden)
+        end
+
+        Game->>Game: attach passed Throw card to each player
+        Game->>Ex: publish(Throw reveal)
+        Ex->>Socket: M frame
+
+        Game->>Game: score 6 categories, update visited/completed/claimed
+        alt human has unused activities
+            Game->>Ex: Q activity menu
+            Ex->>Socket: Q frame
+            Client-->>Ex: A frame (0 = skip)
+            Ex-->>Game: chosen activity
+        else bot or no options
+            Game->>Game: take best positive activity (bot) or skip
+        end
+        Game->>Ex: publish(round results)
+        Ex->>Socket: M frame
+        Note over Game,Ex: publish() also writes the same text to log
+    end
+
+    Game->>Game: sort_by (total, Throw-and-catch), stable for ties
+    Game->>Ex: publish(final scores + winner)
+    Ex->>Socket: M frame
+    Game-->>Server: Ok(())
+    Server->>Socket: send_frame(F, "")
+    Socket->>Client: F frame
+    Client-->>User: exit
+
+    Note over Ex,Game: If a client disconnects, Exchange::send returns false.<br/>publish() announces a bot takeover and the engine uses RNG for that player.
+```
