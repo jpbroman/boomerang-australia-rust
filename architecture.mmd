@@ -1,0 +1,34 @@
+```mermaid
+flowchart LR
+    subgraph Entry["Application entry"]
+        CLI["main.rs\nArgument parsing\nServer or client selection"]
+    end
+
+    subgraph Network["Network layer"]
+        Server["Server mode\nListen on TCP 2048\nAccept human players"]
+        Client["Client mode\nResolve host\nConnect to server"]
+        Socket["Socket\nLength-prefixed frames\nBuffered send and receive"]
+    end
+
+    subgraph Game["Game engine"]
+        Engine["game.rs\nRound management\nDrafting and scoring\nFinal ranking"]
+        Exchange["Exchange trait\nMessage and answer bridge\nDisconnect fallback"]
+    end
+
+    Deck["deck.rs\n28 card definitions\nRegions and score metadata"]
+    Rng["rng.rs\nmt19937-compatible\nDeterministic shuffle"]
+    Humans["Human players"]
+    Bots["Bot players"]
+
+    CLI --> Server
+    CLI --> Client
+    Humans --> Client
+    Client <-->|"M / Q / A / F frames"| Socket
+    Server <-->|"M / Q / A / F frames"| Socket
+    Server --> Exchange
+    Socket --> Exchange
+    Exchange --> Engine
+    Engine --> Deck
+    Engine --> Rng
+    Engine --> Bots
+```

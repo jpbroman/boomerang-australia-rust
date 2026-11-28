@@ -1,0 +1,62 @@
+```mermaid
+flowchart TD
+    Start(["Start main()"])
+    Validate{"Valid server or client arguments?"}
+    Usage["Print usage\nExit with status 1"]
+    Mode{"Run mode"}
+
+    Server["Server mode\nValidate human/bot counts\n2-4 total players"]
+    Listen["Listen on TCP port 2048"]
+    Accept["Accept human connections\nCreate Exchange implementations"]
+    Client["Client mode\nConnect to host"]
+    Receive["Receive M, Q, or F frames"]
+    Print["Print message to terminal"]
+    Answer{"Frame type Q?"}
+    Read["Read user answer"]
+    Send["Send A frame"]
+    Disconnected["Receive F or connection closes"]
+
+    Play["game::play\nInitialize players"]
+    Round{"Round 1-4"}
+    Shuffle["Shuffle 28 cards\nDeal 7 cards per player"]
+    Throw["Hidden Throw choice\nFor each player"]
+    Steps{"Five draft steps complete?"}
+    Rotate["Rotate hands forward"]
+    Draft["Prompt or choose one card\nInvalid input is retried"]
+    Reveal["Reveal received Throw cards"]
+    Score["Score all categories\nUpdate region and total points"]
+    MoreRounds{"Round < 4?"}
+    Finish["Rank players\nPublish final scores"]
+    End(["Send F frame\nEnd game"])
+
+    Start --> Validate
+    Validate -->|No| Usage
+    Validate -->|Yes| Mode
+    Mode -->|Server| Server
+    Mode -->|Client| Client
+    Server --> Listen
+    Listen --> Accept
+    Accept --> Play
+    Client --> Receive
+    Receive --> Print
+    Print --> Answer
+    Answer -->|Yes| Read
+    Read --> Send
+    Send --> Receive
+    Answer -->|No| Disconnected
+    Disconnected --> End
+
+    Play --> Round
+    Round --> Shuffle
+    Shuffle --> Throw
+    Throw --> Steps
+    Steps -->|No| Rotate
+    Rotate --> Draft
+    Draft --> Steps
+    Steps -->|Yes| Reveal
+    Reveal --> Score
+    Score --> MoreRounds
+    MoreRounds -->|Yes| Round
+    MoreRounds -->|No| Finish
+    Finish --> End
+```
