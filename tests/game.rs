@@ -1,5 +1,9 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use boomerang_australia::deck::{DECK, REGIONS};
 use boomerang_australia::game::{self, play, Exchange};
+use boomerang_australia::protocol::{Prompt, PromptMode};
 use boomerang_australia::rng::{self, Mt19937};
 
 #[test]
@@ -97,4 +101,53 @@ fn rejects_invalid_player_counts() {
     let mut log = Vec::new();
     assert!(play(1, Vec::new(), &mut log, &mut random).is_err());
     assert!(play(5, Vec::new(), &mut log, &mut random).is_err());
+}
+
+#[derive(Default)]
+struct Recorder {
+    prompts: Vec<Prompt>,
+}
+
+struct RecorderHandle {
+    inner: Rc<RefCell<Recorder>>,
+}
+
+impl Exchange for RecorderHandle {
+    fn send(&mut self, _message: &str, _answer: Option<&mut String>) -> bool {
+        true
+    }
+
+    fn ask(&mut self, prompt: &Prompt, _error: Option<&str>, answer: &mut String) -> bool {
+        let mut recorder = self.inner.borrow_mut();
+        recorder.prompts.push(prompt.clone());
+        *answer = prompt
+            .choices
+            .first()
+            .map(|choice| choice.id.clone())
+            .unwrap_or_default();
+        true
+    }
+}
+
+#[test]
+fn engine_emits_structured_prompts() {
+    let recorder = Rc::new(RefCell::new(Recorder::default()));
+    let mut random = Mt19937::new(3);
+    let mut log = Vec::new();
+    play(
+        1,
+        vec![Box::new(RecorderHandle {
+            inner: Rc::clone(&recorder),
+        })],
+        &mut log,
+        &mut random,
+    )
+    .unwrap();
+
+    let borrowed = recorder.borrow();
+    let prompts = &borrowed.prompts;
+    assert!(!prompts.is_empty());
+    assert!(prompts.iter().any(|prompt| prompt.mode == PromptMode::Cards));
+    assert!(prompts.iter().any(|prompt| prompt.mode == PromptMode::Buttons));
+    assert!(prompts.iter().all(|prompt| !prompt.choices.is_empty()));
 }

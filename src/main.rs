@@ -5,8 +5,13 @@ use boomerang_australia::net;
 
 fn main() {
     let arguments: Vec<String> = env::args().skip(1).collect();
+    let legacy = arguments.iter().any(|argument| argument == "--legacy");
+    let arguments: Vec<String> = arguments
+        .into_iter()
+        .filter(|argument| argument != "--legacy")
+        .collect();
     let result = match arguments.as_slice() {
-        [host] if !trim(host).is_empty() => net::run_client(&trim(host)),
+        [host] if !trim(host).is_empty() => net::run_client(&trim(host), !legacy),
         [humans, bots] => {
             let humans = number(humans);
             let bots = number(bots);
@@ -21,7 +26,7 @@ fn main() {
         }
         _ => {
             eprintln!("Usage: boomerang-australia <network players> <bots>");
-            eprintln!("       boomerang-australia <server host>");
+            eprintln!("       boomerang-australia [--legacy] <server host>");
             process::exit(1);
         }
     };

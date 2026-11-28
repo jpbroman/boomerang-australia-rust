@@ -3,4 +3,6 @@
 pub mod deck;
 pub mod game;
 pub mod net;
+pub mod protocol;
 pub mod rng;
+pub mod ui;

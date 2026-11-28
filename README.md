@@ -21,8 +21,16 @@ between two and four. Start one client per human player in a separate terminal.
 ```
 
 The server listens on TCP port 2048 when human players are present. The client
-uses the Rust or C++ server. Its length-prefixed text protocol differs from the
-Java application's object-stream protocol.
+works with the Rust, C++ or Python server. New clients send a v1 `H` hello frame
+and receive JSON `M` / `P` / `A` / `F` payloads; clients without a hello keep the
+original `M` / `Q` / `A` / `F` text frames. To connect this client to an older
+server that does not understand the hello frame, use `--legacy`:
+
+```sh
+./target/release/boomerang-australia --legacy 127.0.0.1
+```
+
+The JSON codec is std-only, so the crate remains dependency-free.
 
 Select cards by their displayed letter or symbol, and activities by number.
 Enter `0` to skip an activity. The server retries invalid choices and replaces
@@ -37,7 +45,9 @@ disconnected players with bots. To run a complete game without networking:
 - `src/deck.rs` — the 28 Australia cards and scoring metadata.
 - `src/game.rs` — drafting, scoring, regional bonuses, bot choices, and ranking.
 - `src/rng.rs` — a `std::mt19937`-compatible generator and shuffle for reproducible games.
-- `src/net.rs` — TCP server/client with `M` / `Q` / `A` / `F` frames.
+- `src/protocol.rs` — v1 frame codec, JSON payloads, hello detection, legacy rendering.
+- `src/net.rs` — TCP server/client and the structured/legacy exchange bridge.
+- `src/ui.rs` — `ClientUi` seam and `TerminalUi` implementation.
 - `src/main.rs` — command-line parsing.
 
 ## Testing

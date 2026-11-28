@@ -6,11 +6,28 @@ use std::io::Write as IoWrite;
 use crate::deck::{
     ACTIVITIES, ANIMALS, COLLECTIONS, COLLECTION_POINTS, DECK, PAIR_POINTS, REGIONS,
 };
+use crate::protocol::{render_prompt, Choice, Prompt, PromptMode};
 use crate::rng::{self, Mt19937};
 
+pub use crate::protocol::{number, trim};
+
 /// A null answer requests an update; returning false hands control to a bot.
+///
+/// The engine asks with a structured `Prompt`. The default implementation
+/// renders it into the original `Q` frame text, so existing exchanges keep
+/// working; structured transports override `ask`.
 pub trait Exchange {
     fn send(&mut self, message: &str, answer: Option<&mut String>) -> bool;
+
+    fn ask(&mut self, prompt: &Prompt, error: Option<&str>, answer: &mut String) -> bool {
+        let mut text = String::new();
+        if let Some(error) = error {
+            text.push_str(error);
+            text.push(' ');
+        }
+        text.push_str(&render_prompt(prompt));
+        self.send(&text, Some(answer))
+    }
 }
 
 impl<F> Exchange for F
@@ -61,23 +78,61 @@ impl Player {
     }
 }
 
-pub fn trim(input: &str) -> String {
-    input
-        .trim_matches(|c| matches!(c, ' ' | '\t' | '\r' | '\n'))
-        .to_owned()
+/// A card choice in the exact order shown to the player.
+pub fn card_prompt(is_throw: bool, hand: &[usize]) -> Prompt {
+    let title = if is_throw {
+        "Choose your hidden Throw card."
+    } else {
+        "Choose a card to draft."
+    };
+    let choices = hand
+        .iter()
+        .map(|&id| {
+            let card = &DECK[id];
+            Choice {
+                id: card.site.to_string(),
+                label: card.name.to_owned(),
+                attributes: vec![
+                    ("Number".to_owned(), card.number.to_string()),
+                    ("Region".to_owned(), REGIONS[card.region].to_owned()),
+                    ("Collection".to_owned(), COLLECTIONS[card.collection].to_owned()),
+                    ("Animal".to_owned(), ANIMALS[card.animal].to_owned()),
+                    ("Activity".to_owned(), ACTIVITIES[card.activity].to_owned()),
+                ],
+            }
+        })
+        .collect();
+    Prompt {
+        id: String::new(),
+        title: title.to_owned(),
+        mode: PromptMode::Cards,
+        choices,
+        allow_text: true,
+    }
 }
 
-pub fn number(input: &str) -> i32 {
-    let value = trim(input);
-    let value = value.strip_prefix('+').unwrap_or(&value);
-    let bytes = value.as_bytes();
-    if bytes.is_empty() || !bytes[0].is_ascii_digit() {
-        return -1;
+/// A numbered activity choice, with `0` meaning "Skip".
+pub fn activity_prompt(options: &[(usize, i32)]) -> Prompt {
+    let mut choices = vec![Choice {
+        id: "0".to_owned(),
+        label: "Skip".to_owned(),
+        attributes: Vec::new(),
+    }];
+    for (index, (activity, points)) in options.iter().enumerate() {
+        choices.push(Choice {
+            id: (index + 1).to_string(),
+            label: ACTIVITIES[*activity].to_owned(),
+            attributes: vec![("Points".to_owned(), points.to_string())],
+        });
     }
-    if !bytes.iter().all(|byte| byte.is_ascii_digit()) {
-        return -1;
+    Prompt {
+        id: String::new(),
+        title: "Choose one activity to score. Each activity can be scored once per game."
+            .to_owned(),
+        mode: PromptMode::Buttons,
+        choices,
+        allow_text: true,
     }
-    value.parse().unwrap_or(-1)
 }
 
 fn total(points: &Points) -> i32 {
@@ -118,6 +173,23 @@ fn contact(player: &mut Player, message: &str, answer: Option<&mut String>) -> b
     connected
 }
 
+fn contact_ask(
+    player: &mut Player,
+    prompt: &Prompt,
+    error: Option<&str>,
+    answer: &mut String,
+) -> bool {
+    let connected = match player.exchange.as_mut() {
+        Some(exchange) => exchange.ask(prompt, error, answer),
+        None => return false,
+    };
+    if !connected {
+        player.exchange = None;
+        player.replaced = true;
+    }
+    connected
+}
+
 fn publish(players: &mut [Player], log: &mut dyn IoWrite, message: &str) {
     for index in 0..players.len() {
         if std::mem::replace(&mut players[index].replaced, false) {
@@ -134,27 +206,21 @@ fn publish(players: &mut [Player], log: &mut dyn IoWrite, message: &str) {
 }
 
 fn draft_card(player: &mut Player, is_throw: bool, rng: &mut Mt19937) {
-    let mut prompt = if is_throw {
-        "\nChoose your hidden Throw card.\n".to_owned()
-    } else {
-        "\nChoose a card to draft.\n".to_owned()
-    };
-    show_cards(&mut prompt, &player.hand, 0);
-    prompt.push_str("Type a card letter or symbol: ");
-
-    let mut question = prompt.clone();
+    let prompt = card_prompt(is_throw, &player.hand);
     let mut answer = String::new();
     let mut chosen = None;
-    while contact(player, &question, Some(&mut answer)) {
-        let answer = trim(&answer);
-        if answer.chars().count() == 1 {
-            let site = answer.chars().next().unwrap().to_ascii_uppercase();
-            if let Some(position) = player.hand.iter().position(|&id| DECK[id].site == site) {
-                chosen = Some(position);
-                break;
-            }
+    let mut error = None;
+    while contact_ask(player, &prompt, error, &mut answer) {
+        let value = trim(&answer);
+        if let Some(position) = prompt
+            .choices
+            .iter()
+            .position(|choice| choice.id.eq_ignore_ascii_case(&value))
+        {
+            chosen = Some(position);
+            break;
         }
-        question = format!("That card is not in your hand. {}", prompt);
+        error = Some("That card is not in your hand.");
     }
 
     let position = chosen.unwrap_or_else(|| rng::uniform(rng, player.hand.len() as u32) as usize);
@@ -174,30 +240,16 @@ fn score_activity(player: &mut Player, options: &[(usize, i32)]) -> i32 {
     }
     let mut choice = if options[best].1 > 0 { best + 1 } else { 0 };
 
-    let mut prompt = String::from(
-        "\nChoose one activity to score. Each activity can be scored once per game.\n  0) Skip\n",
-    );
-    for (index, (activity, points)) in options.iter().enumerate() {
-        writeln!(
-            prompt,
-            "  {}) {}, {} points",
-            index + 1,
-            ACTIVITIES[*activity],
-            points
-        )
-        .expect("writing to a String cannot fail");
-    }
-    prompt.push_str("Type a number: ");
-
-    let mut question = prompt.clone();
+    let prompt = activity_prompt(options);
     let mut answer = String::new();
-    while contact(player, &question, Some(&mut answer)) {
+    let mut error = None;
+    while contact_ask(player, &prompt, error, &mut answer) {
         let parsed = number(&answer);
         if parsed >= 0 && parsed <= options.len() as i32 {
             choice = parsed as usize;
             break;
         }
-        question = format!("That number is not one of the choices. {}", prompt);
+        error = Some("That number is not one of the choices.");
     }
 
     if choice == 0 {
